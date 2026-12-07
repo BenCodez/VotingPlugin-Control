@@ -1693,7 +1693,7 @@ function friendlyCapability(capability) {
     'config.vote-sites-sync.v1': 'VoteSites sync',
     'config.transport-test.v1': 'Communication test',
     'config.proxy-method.v1': 'Proxy method',
-    'config.proxy-method.v2': 'Proxy method · HTTP',
+    'config.proxy-method.v2': 'HTTP proxy method configuration supported',
     'config.quick-setup.v1': 'Setup assistant',
     'config.quick-setup.v2': 'Vote Party setup',
     'config.proxy-routing.v1': 'Proxy routing',
