@@ -23,10 +23,12 @@ import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 import java.util.concurrent.ExecutionException;
@@ -126,7 +128,10 @@ public final class StdioAdapter {
         Tool tool = TOOLS.get(params.path("name").asText());
         if (tool == null) return error(id, -32602, "Unknown tool");
         JsonNode arguments = params.has("arguments") ? params.get("arguments") : JSON.createObjectNode();
-        if (!arguments.isObject()) return error(id, -32602, "Invalid arguments");
+        String problem = argumentProblem(tool.schema(), arguments, "arguments");
+        if (problem != null) {
+            return toolError(id, problem + " Correct the arguments using the input schema from tools/list and retry.");
+        }
         try {
             HttpRequest request = HttpRequest.newBuilder(origin.resolve("/api/v1/agent/" + tool.route()))
                     .timeout(Duration.ofSeconds(8))
@@ -147,6 +152,60 @@ public final class StdioAdapter {
         } catch (IOException | RuntimeException failure) {
             return toolError(id, "Control request failed. Check the configured origin and operation status.");
         }
+    }
+
+    private static String argumentProblem(JsonNode schema, JsonNode value, String path) {
+        String type = schema.path("type").asText();
+        if (!matchesType(type, value)) return path + " must be of type " + type + ".";
+
+        // Scalar alternatives advertise their types through oneOf. Other constraints stay with Control.
+        List<String> alternatives = new ArrayList<>();
+        for (JsonNode alternative : schema.path("oneOf")) {
+            alternatives.add(alternative.path("type").asText());
+        }
+        if (!alternatives.isEmpty() && !alternatives.contains("")
+                && alternatives.stream().noneMatch(candidate -> matchesType(candidate, value))) {
+            return path + " must be of type " + String.join(" or ", alternatives) + ".";
+        }
+
+        if ("object".equals(type)) {
+            JsonNode properties = schema.path("properties");
+            if (!schema.path("additionalProperties").asBoolean(true)) {
+                var names = value.fieldNames();
+                while (names.hasNext()) {
+                    if (!properties.has(names.next())) return path + " contains an unknown field.";
+                }
+            }
+            for (JsonNode field : schema.path("required")) {
+                if (!value.hasNonNull(field.asText())) return path + "." + field.asText() + " is required.";
+            }
+            var names = new TreeSet<String>();
+            properties.fieldNames().forEachRemaining(names::add);
+            for (String name : names) {
+                // Control owns null semantics for optional fields, including null-as-omission.
+                if (!value.hasNonNull(name)) continue;
+                String problem = argumentProblem(properties.get(name), value.get(name), path + "." + name);
+                if (problem != null) return problem;
+            }
+        } else if ("array".equals(type)) {
+            for (int i = 0; i < value.size(); i++) {
+                String problem = argumentProblem(schema.path("items"), value.get(i), path + "[" + i + "]");
+                if (problem != null) return problem;
+            }
+        }
+        return null;
+    }
+
+    private static boolean matchesType(String type, JsonNode value) {
+        return switch (type) {
+            case "object" -> value.isObject();
+            case "array" -> value.isArray();
+            case "string" -> value.isTextual();
+            case "boolean" -> value.isBoolean();
+            case "integer" -> value.isIntegralNumber();
+            case "number" -> value.isNumber();
+            default -> true;
+        };
     }
 
     private static boolean validResult(String route, JsonNode result) {
@@ -382,13 +441,15 @@ public final class StdioAdapter {
                 List.of("nodeId", "presetReadId", "presenceReadId"));
         var guidedOverrides = object(Map.of("processRewards", flag, "extraAllSitesCheck", flag,
                 "disableNoServiceSiteMessage", flag, "enabled", flag, "giveAllPlayers", flag, "onlineOnly", flag,
-                "purgeDays", Map.of("anyOf", List.of(Map.of("const", -1), Map.of("type", "integer", "minimum", 1, "maximum", 3650))),
+                "purgeDays", Map.of("type", "integer",
+                        "anyOf", List.of(Map.of("const", -1), Map.of("type", "integer", "minimum", 1, "maximum", 3650))),
                 "votesRequired", Map.of("type", "integer", "minimum", 1, "maximum", 100000),
                 "broadcast", Map.of("type", "string", "minLength", 1, "maxLength", 500)), List.of());
         tools.put("read_guided_settings", new Tool("read_guided_settings", "guided-read",
                 "Collect one typed preset read or a non-exported masked key-presence read. Both must match to preview.",
                 object(Map.of("nodeId", node, "preset", guidedPreset, "evidence",
-                        Map.of("enum", List.of("PRESET", "PRESENCE"))), List.of("nodeId", "preset", "evidence"))));
+                        Map.of("type", "string", "enum", List.of("PRESET", "PRESENCE"))),
+                        List.of("nodeId", "preset", "evidence"))));
         tools.put("preview_guided_settings", new Tool("preview_guided_settings", "guided-preview",
                 "Preview common settings, VoteLog or Vote Party with both READ ids per target and browser approval.",
                 object(Map.of("preset", guidedPreset, "targets", Map.of("type", "array",
@@ -487,7 +548,11 @@ public final class StdioAdapter {
         return Map.of("type", "object", "properties", properties, "required", required, "additionalProperties", false);
     }
 
-    private record Tool(String name, String route, String description, Map<String, Object> schema) {
+    private record Tool(String name, String route, String description, JsonNode schema) {
+        Tool(String name, String route, String description, Map<String, Object> schema) {
+            this(name, route, description, JSON.<JsonNode>valueToTree(schema));
+        }
+
         Map<String, Object> descriptionJson() {
             return Map.of("name", name, "description", description, "inputSchema", schema);
         }
