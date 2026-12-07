@@ -66,6 +66,11 @@ The packaged stdio MCP adapter calls Control's scoped agent API. The browser own
 short-lived grants after the owner enables agent access in the WebUI. See [agent setup](agent-setup.md) for startup environment precedence and persistence. A grant covers exact node IDs or an enrolled proxy network and explicitly selected discovery, read, preview or status actions.
 Agent previews bind a successful named-site projection from the redacted managed VoteSites.yml read to the same node session and file revision. Control's
 browser-only approval route uses the normal configuration operation engine without returning its approval token.
+A grant that reaches its unfinished operation limit receives `AGENT_IN_FLIGHT_LIMIT` (HTTP 409).
+With status permission, poll existing operation IDs with `get_operation` before submitting more work. A grant that reaches its
+retained operation limit receives `AGENT_RETAINED_OPERATION_LIMIT` (HTTP 409). Wait for retention to
+expire before retrying. The stdio adapter includes these codes and their next steps in tool errors.
+
 Existing node capability negotiation and the node task protocol are unchanged. See [agent setup](agent-setup.md).
 
 ## WebUI feature map

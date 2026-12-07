@@ -395,7 +395,7 @@ public final class ControlHttpServer implements AutoCloseable {
                         "REGISTRY_LIMIT", "REGISTRY_CHANGED", "TASK_NOT_CLAIMED", "TASK_LEASE_EXPIRED",
                         "SETUP_COMPLETE", "OPERATION_INCOMPLETE", "PREVIEW_REQUIRED",
                         "RETRY_REQUIRES_INPUT", "TARGET_CHANGED", "OPERATION_CONFLICT",
-                        "ARTIFACT_LIFECYCLE_BUSY" -> 409;
+                        "ARTIFACT_LIFECYCLE_BUSY", "AGENT_RETAINED_OPERATION_LIMIT", "AGENT_IN_FLIGHT_LIMIT" -> 409;
                 case "UNSUPPORTED_MEDIA_TYPE" -> 415;
                 case "LOCAL_NETWORK_REQUIRED", "AGENT_DISABLED" -> 403;
                 default -> 400;

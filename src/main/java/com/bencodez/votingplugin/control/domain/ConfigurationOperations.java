@@ -552,8 +552,15 @@ public final class ConfigurationOperations implements AutoCloseable {
 
     private void requireAgentCapacity(UUID agent) {
         var retained = operations.values().stream().filter(op -> agent.equals(op.agent)).toList();
-        if (retained.size() >= 48 || retained.stream().filter(op -> !op.complete()).count() >= 4) {
-            throw invalid("Agent operation limit reached");
+        if (retained.size() >= 48) {
+            throw new ValidationException("AGENT_RETAINED_OPERATION_LIMIT",
+                    "This grant has reached its retained operation limit. Wait for operations to expire before retrying.",
+                    List.of());
+        }
+        if (retained.stream().filter(op -> !op.complete()).count() >= 4) {
+            throw new ValidationException("AGENT_IN_FLIGHT_LIMIT",
+                    "This grant has too many unfinished operations. If this grant allows status, use get_operation to track existing work before retrying.",
+                    List.of());
         }
     }
 

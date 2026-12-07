@@ -119,6 +119,97 @@ class AgentMcpHttpTest {
         assertEquals(200, get("/api/v1/nodes", adminToken).statusCode());
     }
 
+    @Test void fifthUnfinishedAgentOperationReturnsActionableCapacityError() throws Exception {
+        String passphrase = UUID.randomUUID().toString();
+        credentials.setWebPassword(passphrase.toCharArray());
+        String issue = """
+                {"nodeIds":["proxy-a"],"actions":["read","status"],"minutes":10}
+                """;
+        var issued = sendWithHeaders("POST", "/api/v1/agent-admin/issue", issue, signIn(passphrase));
+        assertEquals(201, issued.statusCode());
+        String token = json.readTree(issued.body()).path("token").asText();
+        assertEquals(201, send("POST", "/api/v1/nodes/register", registration()
+                .replace("VELOCITY", "BUKKIT")
+                .replace("presence.snapshot", "config.quick-setup.v1\",\"config.files.v1"), nodeToken).statusCode());
+        String request = """
+                {"nodeId":"proxy-a","name":"example"}
+                """;
+        String firstId = null;
+        for (int i = 0; i < 4; i++) {
+            var response = send("POST", "/api/v1/agent/read", request, token);
+            assertEquals(200, response.statusCode(), response.body());
+            if (i == 0) firstId = json.readTree(response.body()).path("operationId").asText();
+        }
+        var denied = send("POST", "/api/v1/agent/read", request, token);
+        assertError(denied, 409, "AGENT_IN_FLIGHT_LIMIT");
+        assertTrue(json.readTree(denied.body()).path("error").path("message").asText()
+                .contains("get_operation"));
+        String message = agentToolError(token, "read_setup", request);
+        assertTrue(message.contains("AGENT_IN_FLIGHT_LIMIT"));
+        assertTrue(message.contains("get_operation"));
+        completeAgentTask(firstId, "READ", "a", "VoteSites:\n", java.util.List.of());
+        assertEquals(200, send("POST", "/api/v1/agent/read", request, token).statusCode());
+    }
+
+    @Test void retainedAgentOperationsReturnDistinctCapacityError() throws Exception {
+        String passphrase = UUID.randomUUID().toString();
+        credentials.setWebPassword(passphrase.toCharArray());
+        var browser = signIn(passphrase);
+        String issue = """
+                {"nodeIds":["proxy-a"],"actions":["site-policy","status"],"minutes":10}
+                """;
+        var issued = sendWithHeaders("POST", "/api/v1/agent-admin/issue", issue, browser);
+        assertEquals(201, issued.statusCode());
+        String token = json.readTree(issued.body()).path("token").asText();
+        assertEquals(201, send("POST", "/api/v1/nodes/register", registration()
+                .replace("VELOCITY", "BUKKIT")
+                .replace("presence.snapshot", "config.quick-setup.v1"), nodeToken).statusCode());
+        String path = "/api/v1/agent/site-policy-read";
+        String request = json.writeValueAsString(Map.of("nodeId", "proxy-a"));
+        var configuration = Map.of("domain", "quick-setup", "preset", "auto-create-vote-sites",
+                "options", Map.of("enabled", "false"));
+        for (int i = 0; i < 48; i++) {
+            var queued = send("POST", path, request, token);
+            assertEquals(200, queued.statusCode(), queued.body());
+            String operationId = json.readTree(queued.body()).path("operationId").asText();
+            var claim = send("POST", "/api/v1/nodes/proxy-a/operations",
+                    json.writeValueAsString(Map.of("sessionId", SESSION)), nodeToken);
+            assertEquals(200, claim.statusCode());
+            var task = json.readTree(claim.body());
+            assertEquals(operationId, task.path("operationId").asText());
+            String result = json.writeValueAsString(Map.of("sessionId", SESSION,
+                    "attemptId", task.path("attemptId").asText(), "success", true, "code", "OK",
+                    "message", "fixture",
+                    "revision", "a".repeat(64), "configuration", configuration, "changes", java.util.List.of()));
+            var completed = send("POST", "/api/v1/nodes/proxy-a/operations/" + operationId + "/result",
+                    result, nodeToken);
+            assertEquals(200, completed.statusCode(), completed.body());
+        }
+        assertError(send("POST", path, request, token), 409, "AGENT_RETAINED_OPERATION_LIMIT");
+        String message = agentToolError(token, "read_site_policy", request);
+        assertTrue(message.contains("AGENT_RETAINED_OPERATION_LIMIT"));
+        assertTrue(message.contains("Wait for retained operations to expire"));
+
+        var second = sendWithHeaders("POST", "/api/v1/agent-admin/issue", issue, browser);
+        assertEquals(201, second.statusCode());
+        String secondToken = json.readTree(second.body()).path("token").asText();
+        assertEquals(200, send("POST", path, request, secondToken).statusCode());
+    }
+
+    private String agentToolError(String token, String tool, String request) throws Exception {
+        ByteArrayOutputStream frames = new ByteArrayOutputStream();
+        String input = """
+                {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}}
+                {"jsonrpc":"2.0","method":"notifications/initialized"}
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}
+                """.formatted(tool, request.strip());
+        new StdioAdapter(base.toString(), token).run(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)), frames);
+        var result = json.readTree(frames.toString(StandardCharsets.UTF_8).lines().toList().get(1)).path("result");
+        assertTrue(result.path("isError").asBoolean());
+        return result.at("/content/0/text").asText();
+    }
+
     @Test void agentVoteSiteUsesScopedReadAndBrowserOnlyApproval() throws Exception {
         String fixturePassphrase = UUID.randomUUID().toString();
         credentials.setWebPassword(fixturePassphrase.toCharArray());
