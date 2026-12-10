@@ -135,8 +135,13 @@ public final class StdioAdapter {
             HttpResponse<byte[]> response = request(request);
             if (response.statusCode() != 200) {
                 String code = JSON.readTree(response.body()).path("error").path("code").asText("");
+                String guidance = switch (code) {
+                    case "AGENT_IN_FLIGHT_LIMIT" -> " If this grant allows status, use get_operation to track existing work before retrying.";
+                    case "AGENT_RETAINED_OPERATION_LIMIT" -> " Wait for retained operations to expire before retrying.";
+                    default -> "";
+                };
                 return toolError(id, "Control rejected the request (" + response.statusCode()
-                        + (code.matches("[A-Z_]{1,48}") ? ", " + code : "") + ").");
+                        + (code.matches("[A-Z_]{1,48}") ? ", " + code : "") + ")." + guidance);
             }
             JsonNode result = JSON.readTree(response.body());
             if (!validResult(tool.route(), result)) return toolError(id, "Invalid Control response.");
