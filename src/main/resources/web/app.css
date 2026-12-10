@@ -399,6 +399,12 @@ li span { color: var(--muted); font-size: .9rem; }
   .scope-actions .server-picker { grid-template-columns: 1fr; }
   .scope-actions .server-picker span { display: none; }
   .scope-actions button { flex: 1 1 150px; }
+  .scope-bar:has(~ #servers-panel:not([hidden])) { margin-top: 12px; overflow-wrap: anywhere; }
+  #servers-panel .nodes { grid-template-columns: minmax(0, 1fr); }
+  #servers-panel .node { overflow-wrap: anywhere; }
+  #servers-panel .node-header > div { min-width: 0; }
+  #servers-panel .node-header > .pill { flex: none; }
+  #servers-panel #deployment-jar { max-width: 100%; }
 }
 /* Safe workspace visual editor: compact fields with a bounded sticky summary. */
 .general-settings-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 18px; align-items: start; }
