@@ -85,6 +85,7 @@ class JenkinsVotingPluginSourceTest {
         server.createContext("/job/VotingPlugin/lastSuccessfulBuild/api/json", exchange -> {
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, 1024);
+            exchange.getResponseBody().flush();
             headersSent.countDown();
             try {
                 release.await(5, TimeUnit.SECONDS);
@@ -112,6 +113,7 @@ class JenkinsVotingPluginSourceTest {
         server.createContext("/job/VotingPlugin/2393/artifact/VotingPlugin/target/VotingPlugin-2393.jar", exchange -> {
             exchange.sendResponseHeaders(200, 2);
             exchange.getResponseBody().write(new byte[] {1});
+            exchange.getResponseBody().flush();
             exchange.close();
         });
         server.start();
